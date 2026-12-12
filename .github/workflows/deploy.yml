@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - run: git checkout --detach "$GITHUB_SHA"
       - run: python3 -m py_compile app.py
       - run: node --check static/app.js
       - run: bash -n deploy/release.sh
@@ -34,6 +38,10 @@ jobs:
       SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+      - run: git checkout --detach "$GITHUB_SHA"
       - name: Deploy and check health
         shell: bash
         run: |
