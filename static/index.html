@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DEEP</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <aside id="sidebar" aria-label="История диалогов">
+    <div class="brand"><span>◆</span> DEEP</div>
+    <button id="new" class="new" type="button">＋ Новый диалог</button>
+    <nav id="threads" aria-label="Диалоги"></nav>
+  </aside>
+  <main>
+    <header>
+      <button id="toggle" type="button" aria-label="История диалогов" aria-expanded="false">☰</button>
+      <strong id="title">Новый диалог</strong>
+      <span class="model">DeepSeek Flash</span>
+    </header>
+    <section id="chat" aria-label="Сообщения">
+      <div id="messages"></div>
+    </section>
+    <footer>
+      <form id="composer">
+        <div id="files"></div>
+        <textarea id="prompt" rows="2" maxlength="100000" aria-label="Сообщение" placeholder="Напиши вопрос или вставь скриншот…"></textarea>
+        <div class="controls">
+          <label class="attach">＋ Скриншот<input id="picker" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>
+          <button id="stop" type="button" hidden>Остановить</button>
+          <button id="send" type="submit">Отправить <span aria-hidden="true">↑</span></button>
+        </div>
+      </form>
+      <div id="status" role="status"></div>
+    </footer>
+  </main>
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
