@@ -39,6 +39,7 @@ jobs:
     environment: production
     env:
       SSH_HOST: ${{ vars.DEPLOY_HOST }}
+      SFTP_PORT: ${{ vars.DEPLOY_PORT || '2222' }}
       SSH_USER: ${{ vars.DEPLOY_USER }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
       SSHPASS: ${{ secrets.DEPLOY_SSH_PASSWORD }}
@@ -57,17 +58,24 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
       - name: Install SSH password client
         run: sudo apt-get update && sudo apt-get install -y sshpass
-      - name: Deploy and check health
+      - name: Upload DEEP release over SFTP
         shell: bash
         run: |
           set -euo pipefail
           : "${SSH_HOST:?}" "${SSH_USER:?}" "${DEPLOY_PATH:?}" "${SSHPASS:?}" "${SSH_KNOWN_HOSTS:?}"
+          test "$SSH_USER" = deep
+          [[ "$DEPLOY_PATH" =~ ^[./a-zA-Z0-9_-]+$ ]]
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh_command='sshpass -e ssh -p 22 -o StrictHostKeyChecking=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=20'
-          test "$SSH_USER" = fastuser
-          test "$DEPLOY_PATH" = /var/www/fastuser/data/www/deep.jk-site.ru
-          release="$DEPLOY_PATH/.deep-releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          git archive --format=tar HEAD | $ssh_command "$SSH_USER@$SSH_HOST" \
-            "set -eu; umask 077; test -w '$DEPLOY_PATH'; mkdir -p '$release'; tar -xf - -C '$release'; bash '$release/deploy/fastuser.sh' '$DEPLOY_PATH' '$release'"
+          archive="deep-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
+          git archive --format=tar.gz -o "$archive" HEAD
+          {
+            printf 'cd "%s"\n' "$DEPLOY_PATH"
+            printf '%s\n' '-mkdir .deep-incoming' 'cd .deep-incoming'
+            printf 'put "%s" "%s.part"\n' "$archive" "$archive"
+            printf 'rename "%s.part" "%s"\n' "$archive" "$archive"
+          } > sftp.batch
+          sshpass -e sftp -P "$SFTP_PORT" -o BatchMode=no -o StrictHostKeyChecking=yes \
+            -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
+            -o NumberOfPasswordPrompts=1 -o ConnectTimeout=20 -b sftp.batch "$SSH_USER@$SSH_HOST"
