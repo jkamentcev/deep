@@ -29,7 +29,7 @@ nav { overflow: auto; }
 main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 header { min-height: 65px; padding: 12px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.model { color: var(--muted); font-size: 13px; white-space: nowrap; }
+#model { min-width: 0; max-width: 42vw; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; font: inherit; padding: 5px 8px; }
 #stats { position: relative; }
 #stats summary { cursor: pointer; color: var(--text); white-space: nowrap; }
 .stats-panel { position: absolute; z-index: 3; right: 0; top: calc(100% + 12px); width: min(350px, 85vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; box-shadow: 0 12px 30px #0005; }
@@ -67,5 +67,7 @@ footer { padding-top: 4px; padding-bottom: 8px; }
   aside { display: none; position: fixed; inset: 64px auto 0 0; z-index: 1; width: min(85vw, 280px); }
   aside.open { display: flex; }
   header { padding-inline: 12px; }
+  header strong { min-width: 0; }
+  #model, #stats summary { font-size: 13px; }
   #messages, footer { padding-inline: 12px; }
 }

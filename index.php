@@ -179,7 +179,21 @@ function readPrompt(): array {
         }
         $decoded[] = ['mime' => $size['mime'], 'content' => $data];
     }
-    return [$text, $decoded];
+    return [$text, $decoded, $payload['model'] ?? null];
+}
+
+function requestedModel(array $settings, mixed $model, array $images): string {
+    $model ??= $settings['DEEPSEEK_MODEL'] ?? 'deepseek-flash';
+    if ($model === 'deepseek-v4-flash') {
+        $model = 'deepseek-flash';
+    }
+    if (!in_array($model, ['deepseek-flash', 'deepseek-v4-pro'], true)) {
+        fail(422, 'Выберите DeepSeek Flash или DeepSeek Pro');
+    }
+    if ($images && $model !== 'deepseek-flash') {
+        fail(422, 'Для скриншотов выберите DeepSeek Flash');
+    }
+    return $model;
 }
 
 function modelContent(string $text, array $images): string|array {
@@ -195,7 +209,7 @@ function modelContent(string $text, array $images): string|array {
     return $parts;
 }
 
-function preparePrompt(PDO $db, string $thread, string $text, array $images): array {
+function preparePrompt(PDO $db, string $thread, string $text, array $images, bool $vision): array {
     $db->beginTransaction();
     try {
         ensureThread($db, $thread, true);
@@ -227,7 +241,7 @@ function preparePrompt(PDO $db, string $thread, string $text, array $images): ar
     $context = [];
     foreach (array_reverse($history) as $row) {
         $attached = [];
-        if ($row['role'] === 'user' && $budget > 0) {
+        if ($vision && $row['role'] === 'user' && $budget > 0) {
             foreach (query($db, 'SELECT mime, content FROM attachments WHERE message_id=? ORDER BY id', [$row['id']]) as $image) {
                 $length = strlen($image['content']);
                 if ($length <= $budget) {
@@ -236,7 +250,8 @@ function preparePrompt(PDO $db, string $thread, string $text, array $images): ar
                 }
             }
         }
-        $context[] = ['role' => $row['role'], 'content' => modelContent($row['content'], $attached)];
+        $historicalText = !$vision && $row['content'] === '' ? 'В этом сообщении был скриншот.' : $row['content'];
+        $context[] = ['role' => $row['role'], 'content' => modelContent($historicalText, $attached)];
     }
     return [
         ['role' => 'system', 'content' => 'Ты помощник разработчика PHP, JavaScript, CSS, WordPress и WooCommerce. '
@@ -252,14 +267,15 @@ function sendEvent(string $name, mixed $value): void {
 }
 
 function streamAnswer(PDO $db, array $settings, string $thread): never {
-    [$text, $images] = readPrompt();
+    [$text, $images, $selectedModel] = readPrompt();
+    $model = requestedModel($settings, $selectedModel, $images);
     $lock = 'deep-thread-' . $thread;
     if ((int) query($db, 'SELECT GET_LOCK(?, 0)', [$lock])->fetchColumn() !== 1) {
         fail(409, 'В этом диалоге уже генерируется ответ');
     }
-    $context = preparePrompt($db, $thread, $text, $images);
+    $context = preparePrompt($db, $thread, $text, $images, $model === 'deepseek-flash');
     $request = json_encode([
-        'model' => $settings['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
+        'model' => $model,
         'messages' => $context, 'stream' => true, 'max_tokens' => 8192,
         'stream_options' => ['include_usage' => true],
         'thinking' => ['type' => 'disabled'],

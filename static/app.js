@@ -4,6 +4,7 @@ const messages = byId("messages");
 const form = byId("composer");
 const prompt = byId("prompt");
 const picker = byId("picker");
+const modelPicker = byId("model");
 let threads = [];
 let current = null;
 let uploads = [];
@@ -57,8 +58,13 @@ async function refreshStats() {
     const { balance, usage } = data;
     const rows = [];
     if (balance.error) {
+      byId("balance-summary").textContent = "Баланс: недоступен";
       rows.push(node("p", "", balance.error));
     } else {
+      const amounts = balance.balances.map((entry) => `${entry.total_balance} ${entry.currency}`);
+      byId("balance-summary").textContent = amounts.length
+        ? `Баланс: ${amounts.join(" · ")}`
+        : "Баланс: нет данных";
       for (const entry of balance.balances) {
         rows.push(node("p", "", `${entry.total_balance} ${entry.currency}`));
       }
@@ -73,6 +79,7 @@ async function refreshStats() {
     );
     note.textContent = "";
   } catch (error) {
+    byId("balance-summary").textContent = "Баланс: недоступен";
     note.textContent = error.message;
   } finally {
     button.disabled = false;
@@ -80,7 +87,7 @@ async function refreshStats() {
 }
 
 statsPanel.addEventListener("toggle", () => {
-  if (statsPanel.open) refreshStats();
+  if (statsPanel.open && !byId("account-balance").childElementCount) refreshStats();
 });
 byId("refresh-stats").onclick = refreshStats;
 
@@ -202,6 +209,7 @@ byId("toggle").onclick = () => {
 };
 
 function drawFiles() {
+  modelPicker.querySelector('[value="deepseek-v4-pro"]').disabled = uploads.length > 0;
   byId("files").replaceChildren(...uploads.map((file, index) => {
     const remove = node("button", "", `${file.name || "Скриншот"} ×`);
     remove.type = "button";
@@ -223,6 +231,10 @@ function attach(files) {
       continue;
     }
     uploads.push(file);
+  }
+  if (uploads.length && modelPicker.value === "deepseek-v4-pro") {
+    modelPicker.value = "deepseek-flash";
+    status("Для скриншотов выбрана DeepSeek Flash.");
   }
   drawFiles();
 }
@@ -299,6 +311,7 @@ form.onsubmit = async (event) => {
   const text = prompt.value.trim();
   if (generation || (!text && !uploads.length)) return;
   const files = [...uploads];
+  const model = modelPicker.value;
   const job = { controller: new AbortController(), thread: current, body: null };
   generation = job;
   byId("send").disabled = true;
@@ -312,7 +325,7 @@ form.onsubmit = async (event) => {
       method: "POST",
       signal: job.controller.signal,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, images }),
+      body: JSON.stringify({ text, images, model }),
     });
     accepted = true;
     if (prompt.value.trim() === text) prompt.value = "";
@@ -348,10 +361,11 @@ form.onsubmit = async (event) => {
       status(error.message);
     }
     generation = null;
-    if (accepted && statsPanel.open) refreshStats();
+    if (accepted) refreshStats();
     byId("send").disabled = false;
     byId("stop").hidden = true;
   }
 };
 
 refreshThreads().then(() => openThread(threads[0]?.id ?? null)).catch((error) => status(error.message));
+refreshStats();

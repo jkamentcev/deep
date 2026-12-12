@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DEEP</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
   <aside id="sidebar" aria-label="История диалогов">
@@ -16,9 +16,12 @@
     <header>
       <button id="toggle" type="button" aria-label="История диалогов" aria-expanded="false">☰</button>
       <strong id="title">Новый диалог</strong>
-      <span class="model">DeepSeek Flash</span>
+      <select id="model" aria-label="Модель DeepSeek">
+        <option value="deepseek-flash">DeepSeek Flash</option>
+        <option value="deepseek-v4-pro">DeepSeek Pro</option>
+      </select>
       <details id="stats">
-        <summary>Статистика</summary>
+        <summary id="balance-summary" aria-label="Баланс и статистика DeepSeek">Баланс: …</summary>
         <div class="stats-panel">
           <div class="stats-heading"><strong>Баланс DeepSeek</strong><button id="refresh-stats" type="button">Обновить</button></div>
           <div id="account-balance"></div>
@@ -43,6 +46,6 @@
       <div id="status" role="status"></div>
     </footer>
   </main>
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/app.js?v=3"></script>
 </body>
 </html>
