@@ -13,6 +13,8 @@ start() {
 }
 
 if ! start "$release"; then
+    docker compose --env-file "$root/.env" -p deep -f "$release/compose.yaml" \
+        logs --no-color --tail=60 app || true
     if test -L "$root/current"; then
         start "$(readlink -f "$root/current")"
     else
