@@ -16,6 +16,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      - name: Initialize Git object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then
+            git init --object-format=sha256
+          fi
       - uses: actions/checkout@v4
         with:
           ref: refs/heads/main
@@ -37,6 +43,12 @@ jobs:
       SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     steps:
+      - name: Initialize Git object format
+        shell: bash
+        run: |
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then
+            git init --object-format=sha256
+          fi
       - uses: actions/checkout@v4
         with:
           ref: refs/heads/main
