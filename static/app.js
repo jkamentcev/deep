@@ -23,7 +23,7 @@ function status(value = "") {
 }
 
 async function request(path, options = {}) {
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...options,
     headers: { "X-Deep-Request": "1", ...options.headers },
   });
@@ -32,6 +32,10 @@ async function request(path, options = {}) {
     throw new Error(typeof body.detail === "string" ? body.detail : `HTTP ${response.status}`);
   }
   return response;
+}
+
+function apiUrl(path) {
+  return `/index.php?route=${encodeURIComponent(path)}`;
 }
 
 function drawThreads() {
@@ -129,7 +133,7 @@ async function openThread(id) {
   messages.replaceChildren();
   if (!rows.length) empty();
   for (const message of rows) {
-    addMessage(message.role, message.content, message.images.map((image) => `/api/images/${image}`));
+    addMessage(message.role, message.content, message.images.map((image) => apiUrl(`/api/images/${image}`)));
   }
   if (generation?.thread === id) generation.body = null;
   drawThreads();

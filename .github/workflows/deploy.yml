@@ -27,10 +27,30 @@ jobs:
           git init --object-format="$format"
           git fetch "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
           git checkout --detach "$GITHUB_SHA"
-      - run: python3 -m py_compile app.py
-      - run: node --check static/app.js
-      - run: bash -n deploy/fastuser.sh && bash -n deploy/receive.sh
-      - run: cp .env.example .env && docker compose config --quiet
+      - name: Check PHP 8.5 and JavaScript
+        run: |
+          docker run --rm -v "$PWD:/app:ro" -w /app php:8.5-cli php -l index.php
+          node --check static/app.js
+      - name: Verify PHP login and HTTP responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          config=$(mktemp -d)
+          chmod 755 "$config"
+          trap 'docker rm -f deep-php-test >/dev/null 2>&1 || true; rm -f "$config/deep.env"; rmdir "$config"' EXIT
+          printf '%s\n' 'DEEP_USER=owner' "DEEP_PASSWORD='test;#=password'" 'DEEPSEEK_API_KEY=dummy' 'MYSQL_DATABASE=deep' 'MYSQL_USER=deep' > "$config/deep.env"
+          docker run --rm -d --name deep-php-test -p 127.0.0.1:8089:8080 \
+            -v "$PWD:/app:ro" -v "$config:/config:ro" -e DEEP_CONFIG=/config/deep.env \
+            -w /app php:8.5-cli php -S 0.0.0.0:8080
+          url=http://127.0.0.1:8089
+          for attempt in {1..15}; do
+            if curl -sS -o /dev/null "$url/"; then break; fi
+            sleep 1
+          done
+          test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/")" = 401
+          curl -fsS -u 'owner:test;#=password' "$url/" | grep -q '<title>DEEP</title>'
+          curl -fsS "$url/static/app.js" >/dev/null
+          test "$(curl -sS -u 'owner:test;#=password' -X POST -o /dev/null -w '%{http_code}' "$url/index.php?route=%2Fapi%2Fthreads")" = 403
   deploy:
     needs: check
     runs-on: ubuntu-latest
@@ -58,7 +78,7 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
       - name: Install SSH password client
         run: sudo apt-get update && sudo apt-get install -y sshpass
-      - name: Upload DEEP release over SFTP
+      - name: Upload PHP site files over SFTP
         shell: bash
         run: |
           set -euo pipefail
@@ -68,13 +88,12 @@ jobs:
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          archive="deep-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
-          git archive --format=tar.gz -o "$archive" HEAD
           {
             printf 'cd "%s"\n' "$DEPLOY_PATH"
-            printf '%s\n' '-mkdir .deep-incoming' 'cd .deep-incoming'
-            printf 'put "%s" "%s.part"\n' "$archive" "$archive"
-            printf 'rename "%s.part" "%s"\n' "$archive" "$archive"
+            printf '%s\n' '-mkdir static'
+            for file in .user.ini static/index.html static/style.css static/app.js index.php; do
+              printf 'put "%s" "%s"\n' "$file" "$file"
+            done
           } > sftp.batch
           sshpass -e sftp -P "$SFTP_PORT" -o BatchMode=no -o StrictHostKeyChecking=yes \
             -o PreferredAuthentications=password,keyboard-interactive -o PubkeyAuthentication=no \
