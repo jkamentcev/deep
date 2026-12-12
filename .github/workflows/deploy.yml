@@ -34,7 +34,7 @@ jobs:
   deploy:
     needs: check
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_USER == 'fastuser'
     environment: production
     env:
       SSH_HOST: ${{ vars.DEPLOY_HOST }}
@@ -58,6 +58,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$SSH_USER" != fastuser ]]; then
+            echo "::error::This deployment requires the fastuser SSH account"
+            exit 1
+          fi
           for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing production deployment setting: $name"
