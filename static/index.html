@@ -17,6 +17,15 @@
       <button id="toggle" type="button" aria-label="История диалогов" aria-expanded="false">☰</button>
       <strong id="title">Новый диалог</strong>
       <span class="model">DeepSeek Flash</span>
+      <details id="stats">
+        <summary>Статистика</summary>
+        <div class="stats-panel">
+          <div class="stats-heading"><strong>Баланс DeepSeek</strong><button id="refresh-stats" type="button">Обновить</button></div>
+          <div id="account-balance"></div>
+          <div id="token-usage"></div>
+          <div id="stats-status" role="status"></div>
+        </div>
+      </details>
     </header>
     <section id="chat" aria-label="Сообщения">
       <div id="messages"></div>

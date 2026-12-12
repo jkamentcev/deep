@@ -30,6 +30,14 @@ main { flex: 1; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 
 header { min-height: 65px; padding: 12px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
 header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .model { color: var(--muted); font-size: 13px; white-space: nowrap; }
+#stats { position: relative; }
+#stats summary { cursor: pointer; color: var(--text); white-space: nowrap; }
+.stats-panel { position: absolute; z-index: 3; right: 0; top: calc(100% + 12px); width: min(350px, 85vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; box-shadow: 0 12px 30px #0005; }
+.stats-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.stats-heading button { padding: 4px 8px; }
+#account-balance p, #token-usage p { margin: 6px 0; }
+#token-usage { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+#stats-status { color: var(--muted); font-size: 13px; margin-top: 6px; }
 #toggle { display: none; }
 #chat { overflow: auto; }
 #messages, footer { max-width: 840px; width: 100%; margin-inline: auto; padding: 20px; }

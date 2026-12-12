@@ -99,6 +99,45 @@ function ensureThread(PDO $db, string $id, bool $lock = false): array {
     return $row;
 }
 
+function ensureUsageTable(PDO $db): void {
+    $db->exec('CREATE TABLE IF NOT EXISTS deepseek_usage (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        prompt_tokens BIGINT UNSIGNED NOT NULL,
+        completion_tokens BIGINT UNSIGNED NOT NULL,
+        total_tokens BIGINT UNSIGNED NOT NULL
+    ) ENGINE=InnoDB');
+}
+
+function usageStats(PDO $db): array {
+    ensureUsageTable($db);
+    $totals = $db->query('SELECT COUNT(*) AS requests,
+        COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+        COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+        COALESCE(SUM(total_tokens), 0) AS total_tokens FROM deepseek_usage')->fetch();
+    $last = $db->query('SELECT prompt_tokens, completion_tokens, total_tokens
+        FROM deepseek_usage ORDER BY id DESC LIMIT 1')->fetch();
+    return ['totals' => $totals, 'last' => $last ?: null];
+}
+
+function accountBalance(array $settings): array {
+    $curl = curl_init('https://api.deepseek.com/user/balance');
+    curl_setopt_array($curl, [
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $settings['DEEPSEEK_API_KEY']],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 4,
+        CURLOPT_TIMEOUT => 8,
+    ]);
+    $response = curl_exec($curl);
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $payload = $status === 200 && is_string($response) ? json_decode($response, true) : null;
+    if (!is_bool($payload['is_available'] ?? null) || !is_array($payload['balance_infos'] ?? null)) {
+        return ['error' => $status > 0 && $status !== 200
+            ? "Баланс недоступен: DeepSeek вернул HTTP $status"
+            : 'Не удалось получить баланс DeepSeek'];
+    }
+    return ['available' => $payload['is_available'], 'balances' => $payload['balance_infos']];
+}
+
 function threadMessages(PDO $db, string $thread): array {
     ensureThread($db, $thread);
     $messages = query($db, 'SELECT id, role, content FROM messages WHERE thread_id=? ORDER BY id', [$thread])->fetchAll();
@@ -222,6 +261,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
     $request = json_encode([
         'model' => $settings['DEEPSEEK_MODEL'] ?? 'deepseek-flash',
         'messages' => $context, 'stream' => true, 'max_tokens' => 8192,
+        'stream_options' => ['include_usage' => true],
         'thinking' => ['type' => 'disabled'],
     ], JSON_THROW_ON_ERROR);
 
@@ -238,6 +278,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
     $answer = '';
     $buffer = '';
     $finished = false;
+    $usage = null;
     $error = null;
     try {
         $curl = curl_init('https://api.deepseek.com/chat/completions');
@@ -247,7 +288,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
             CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $settings['DEEPSEEK_API_KEY'], 'Content-Type: application/json'],
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 120,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$answer, &$buffer, &$finished): int {
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$answer, &$buffer, &$finished, &$usage): int {
                 $length = strlen($chunk);
                 if (curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) {
                     return $length;
@@ -265,6 +306,14 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
                         continue;
                     }
                     $event = json_decode($data, true);
+                    $tokens = $event['usage'] ?? null;
+                    if (is_array($tokens)) {
+                        $counts = array_map(static fn(string $field): mixed => $tokens[$field] ?? null,
+                            ['prompt_tokens', 'completion_tokens', 'total_tokens']);
+                        if (count(array_filter($counts, static fn(mixed $n): bool => is_int($n) && $n >= 0)) === 3) {
+                            $usage = $counts;
+                        }
+                    }
                     $delta = $event['choices'][0]['delta']['content'] ?? '';
                     if (is_string($delta) && $delta !== '') {
                         $answer .= $delta;
@@ -287,6 +336,15 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
         error_log('DEEP streaming error: ' . $failure->getMessage());
         $error = 'Ошибка соединения с DeepSeek';
     } finally {
+        if ($usage !== null) {
+            try {
+                ensureUsageTable($db);
+                query($db, 'INSERT INTO deepseek_usage (prompt_tokens,completion_tokens,total_tokens) VALUES (?,?,?)',
+                    $usage);
+            } catch (Throwable $failure) {
+                error_log('DEEP usage recording failed: ' . $failure->getMessage());
+            }
+        }
         try {
             if ($answer !== '') {
                 query($db, "INSERT INTO messages (thread_id,role,content)
@@ -329,6 +387,9 @@ try {
         fail(404, 'Маршрут не найден');
     }
     $db = connectDb($settings);
+    if ($route === '/api/stats' && $method === 'GET') {
+        reply(['usage' => usageStats($db), 'balance' => accountBalance($settings)]);
+    }
     if ($route === '/api/threads') {
         migrate($db);
         if ($method === 'GET') {

@@ -38,6 +38,52 @@ function apiUrl(path) {
   return `/index.php?route=${encodeURIComponent(path)}`;
 }
 
+const statsPanel = byId("stats");
+const numberFormat = new Intl.NumberFormat("ru");
+
+function tokenLine(label, value) {
+  const format = (count) => numberFormat.format(Number(count));
+  return node("p", "", `${label}: ${format(value.total_tokens)} всего · ${format(value.prompt_tokens)} вход · ${format(value.completion_tokens)} ответ`);
+}
+
+async function refreshStats() {
+  const button = byId("refresh-stats");
+  if (button.disabled) return;
+  button.disabled = true;
+  const note = byId("stats-status");
+  note.textContent = "Загружаем статистику…";
+  try {
+    const data = await (await request("/api/stats")).json();
+    const { balance, usage } = data;
+    const rows = [];
+    if (balance.error) {
+      rows.push(node("p", "", balance.error));
+    } else {
+      for (const entry of balance.balances) {
+        rows.push(node("p", "", `${entry.total_balance} ${entry.currency}`));
+      }
+      if (!balance.available) rows.push(node("p", "", "Недостаточно средств для генерации"));
+      else if (!rows.length) rows.push(node("p", "", "DeepSeek не сообщил сумму баланса"));
+    }
+    byId("account-balance").replaceChildren(...rows);
+    byId("token-usage").replaceChildren(
+      node("strong", "", "Расход токенов в DEEP"),
+      usage.last ? tokenLine("Последний ответ", usage.last) : node("p", "", "Ответов с учтённым расходом пока нет"),
+      tokenLine(`Все учтённые запросы (${numberFormat.format(Number(usage.totals.requests))})`, usage.totals),
+    );
+    note.textContent = "";
+  } catch (error) {
+    note.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+statsPanel.addEventListener("toggle", () => {
+  if (statsPanel.open) refreshStats();
+});
+byId("refresh-stats").onclick = refreshStats;
+
 function drawThreads() {
   const rows = threads.map((thread) => {
     const row = node("div", `thread${current === thread.id ? " current" : ""}`);
@@ -302,6 +348,7 @@ form.onsubmit = async (event) => {
       status(error.message);
     }
     generation = null;
+    if (accepted && statsPanel.open) refreshStats();
     byId("send").disabled = false;
     byId("stop").hidden = true;
   }
