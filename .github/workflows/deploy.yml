@@ -34,13 +34,14 @@ jobs:
   deploy:
     needs: check
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_USER == 'fastuser'
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_USER == 'fastuser'
+    timeout-minutes: 12
     environment: production
     env:
       SSH_HOST: ${{ vars.DEPLOY_HOST }}
       SSH_USER: ${{ vars.DEPLOY_USER }}
-      SSH_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-      SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      SSHPASS: ${{ secrets.DEPLOY_SSH_PASSWORD }}
       SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     steps:
       - name: Check out the triggering commit
@@ -54,25 +55,19 @@ jobs:
           git init --object-format="$format"
           git fetch "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
           git checkout --detach "$GITHUB_SHA"
+      - name: Install SSH password client
+        run: sudo apt-get update && sudo apt-get install -y sshpass
       - name: Deploy and check health
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$SSH_USER" != fastuser ]]; then
-            echo "::error::This deployment requires the fastuser SSH account"
-            exit 1
-          fi
-          for name in SSH_HOST SSH_USER SSH_KEY SSH_KNOWN_HOSTS; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing production deployment setting: $name"
-              exit 1
-            fi
-          done
+          : "${SSH_HOST:?}" "${SSH_USER:?}" "${DEPLOY_PATH:?}" "${SSHPASS:?}" "${SSH_KNOWN_HOSTS:?}"
           umask 077
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deep
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh_cmd=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deep -p "$SSH_PORT" "$SSH_USER@$SSH_HOST")
-          release="releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          git archive --format=tar HEAD | "${ssh_cmd[@]}" \
-            "set -eu; cd ~/deep; test -r .env; mkdir -p '$release'; tar -xf - -C '$release'; bash '$release/deploy/release.sh' \"\$PWD\" \"\$PWD/$release\""
+          ssh_command='sshpass -e ssh -p 22 -o StrictHostKeyChecking=yes -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 -o ConnectTimeout=20'
+          test "$SSH_USER" = fastuser
+          test "$DEPLOY_PATH" = /var/www/fastuser/data/www/deep.jk-site.ru
+          release="$DEPLOY_PATH/.deep-releases/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git archive --format=tar HEAD | $ssh_command "$SSH_USER@$SSH_HOST" \
+            "set -eu; umask 077; test -w '$DEPLOY_PATH'; mkdir -p '$release'; tar -xf - -C '$release'; bash '$release/deploy/fastuser.sh' '$DEPLOY_PATH' '$release'"
