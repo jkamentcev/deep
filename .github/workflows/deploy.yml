@@ -31,6 +31,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/app:ro" -w /app php:8.5-cli php -l index.php
           node --check static/app.js
+          node -e 'const scope = {}; require("node:vm").runInNewContext(require("node:fs").readFileSync("static/highlight.min.js", "utf8"), scope); if (!scope.hljs.highlight("echo 42;", {language:"php"}).value.includes("hljs-number")) process.exit(1)'
       - name: Verify PHP login and HTTP responses
         shell: bash
         run: |
@@ -91,7 +92,7 @@ jobs:
           {
             printf 'cd "%s"\n' "$DEPLOY_PATH"
             printf '%s\n' '-mkdir static'
-            for file in .user.ini static/index.html static/style.css static/app.js index.php; do
+            for file in .user.ini static/highlight.min.js static/highlight.LICENSE.txt static/index.html static/style.css static/app.js index.php; do
               printf 'put "%s" "%s"\n' "$file" "$file"
             done
           } > sftp.batch

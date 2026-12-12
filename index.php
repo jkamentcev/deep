@@ -108,6 +108,66 @@ function ensureUsageTable(PDO $db): void {
     ) ENGINE=InnoDB');
 }
 
+function ensureForecastTable(PDO $db): void {
+    $db->exec('CREATE TABLE IF NOT EXISTS deepseek_daily_cost (
+        usage_day DATE NOT NULL,
+        model VARCHAR(64) NOT NULL,
+        cache_hit BIGINT UNSIGNED NOT NULL,
+        cache_miss BIGINT UNSIGNED NOT NULL,
+        output_tokens BIGINT UNSIGNED NOT NULL,
+        PRIMARY KEY (usage_day, model)
+    ) ENGINE=InnoDB');
+}
+
+function spendingForecast(PDO $db): array {
+    // Per million tokens, off-peak rates. Peak rates are twice these values.
+    // https://api-docs.deepseek.com/quick_start/pricing/
+    $rates = [
+        'USD' => ['deepseek-flash' => [0.003, 0.15, 0.60], 'deepseek-v4-pro' => [0.022, 0.66, 1.98]],
+        'CNY' => ['deepseek-flash' => [0.02, 1.0, 4.0], 'deepseek-v4-pro' => [0.15, 4.5, 13.5]],
+    ];
+    ensureForecastTable($db);
+    $rows = $db->query('SELECT model, SUM(cache_hit) AS hits, SUM(cache_miss) AS misses,
+        SUM(output_tokens) AS output_tokens,
+        DATEDIFF(UTC_DATE(), MIN(usage_day)) + 1 AS observed_days
+        FROM deepseek_daily_cost WHERE usage_day BETWEEN UTC_DATE() - INTERVAL 6 DAY AND UTC_DATE()
+        GROUP BY model')->fetchAll();
+    $days = max([0, ...array_column($rows, 'observed_days')]);
+    $byCurrency = [];
+    if ($days >= 2) {
+        foreach ($rates as $currency => $models) {
+            $sum = 0.0;
+            foreach ($rows as $row) {
+                [$hit, $miss, $output] = $models[$row['model']] ?? [0, 0, 0];
+                $sum += $row['hits'] * $hit + $row['misses'] * $miss + $row['output_tokens'] * $output;
+            }
+            $daily = $sum / 1000000 / $days;
+            $byCurrency[$currency] = ['low' => $daily, 'high' => $daily * 2];
+        }
+    }
+    return ['days' => (int) $days, 'per_day' => $byCurrency];
+}
+
+function recordUsage(PDO $db, string $model, array $usage, int $cacheHit): void {
+    ensureUsageTable($db);
+    ensureForecastTable($db);
+    [$input, $output] = $usage;
+    $cacheMiss = $input - $cacheHit;
+    $db->beginTransaction();
+    try {
+        query($db, 'INSERT INTO deepseek_usage (prompt_tokens,completion_tokens,total_tokens) VALUES (?,?,?)',
+            $usage);
+        query($db, 'INSERT INTO deepseek_daily_cost (usage_day,model,cache_hit,cache_miss,output_tokens)
+            VALUES (UTC_DATE(),?,?,?,?) ON DUPLICATE KEY UPDATE
+            cache_hit=cache_hit+?,cache_miss=cache_miss+?,output_tokens=output_tokens+?',
+            [$model, $cacheHit, $cacheMiss, $output, $cacheHit, $cacheMiss, $output]);
+        $db->commit();
+    } catch (Throwable $failure) {
+        $db->rollBack();
+        throw $failure;
+    }
+}
+
 function usageStats(PDO $db): array {
     ensureUsageTable($db);
     $totals = $db->query('SELECT COUNT(*) AS requests,
@@ -116,7 +176,7 @@ function usageStats(PDO $db): array {
         COALESCE(SUM(total_tokens), 0) AS total_tokens FROM deepseek_usage')->fetch();
     $last = $db->query('SELECT prompt_tokens, completion_tokens, total_tokens
         FROM deepseek_usage ORDER BY id DESC LIMIT 1')->fetch();
-    return ['totals' => $totals, 'last' => $last ?: null];
+    return ['totals' => $totals, 'last' => $last ?: null, 'forecast' => spendingForecast($db)];
 }
 
 function accountBalance(array $settings): array {
@@ -335,6 +395,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
     $buffer = '';
     $finished = false;
     $usage = null;
+    $cacheHit = 0;
     $error = null;
     try {
         $curl = curl_init('https://api.deepseek.com/chat/completions');
@@ -344,7 +405,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
             CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $settings['DEEPSEEK_API_KEY'], 'Content-Type: application/json'],
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 120,
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$answer, &$buffer, &$finished, &$usage): int {
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$answer, &$buffer, &$finished, &$usage, &$cacheHit): int {
                 $length = strlen($chunk);
                 if (curl_getinfo($handle, CURLINFO_RESPONSE_CODE) !== 200) {
                     return $length;
@@ -368,6 +429,8 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
                             ['prompt_tokens', 'completion_tokens', 'total_tokens']);
                         if (count(array_filter($counts, static fn(mixed $n): bool => is_int($n) && $n >= 0)) === 3) {
                             $usage = $counts;
+                            $cacheHit = max(0, min($counts[0], (int) ($tokens['prompt_cache_hit_tokens']
+                                ?? $tokens['prompt_tokens_details']['cached_tokens'] ?? 0)));
                         }
                     }
                     $delta = $event['choices'][0]['delta']['content'] ?? '';
@@ -394,9 +457,7 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
     } finally {
         if ($usage !== null) {
             try {
-                ensureUsageTable($db);
-                query($db, 'INSERT INTO deepseek_usage (prompt_tokens,completion_tokens,total_tokens) VALUES (?,?,?)',
-                    $usage);
+                recordUsage($db, $model, $usage, $cacheHit);
             } catch (Throwable $failure) {
                 error_log('DEEP usage recording failed: ' . $failure->getMessage());
             }

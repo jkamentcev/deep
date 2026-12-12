@@ -51,6 +51,40 @@ function tokenLine(label, value) {
   return node("p", "", `${label}: ${format(value.total_tokens)} всего · ${format(value.prompt_tokens)} вход · ${format(value.completion_tokens)} ответ`);
 }
 
+function forecastRows(balance, forecast) {
+  const rows = [node("strong", "", "Прогноз по балансу")];
+  if (balance.error || !balance.balances.length) {
+    rows.push(node("p", "", "Прогноз появится, когда DeepSeek вернёт сумму баланса."));
+    return rows;
+  }
+  const funded = balance.balances.filter((entry) => Number(entry.total_balance) > 0);
+  if (!funded.length) {
+    rows.push(node("p", "", "Средства закончились."));
+    return rows;
+  }
+  if (forecast.days < 2) {
+    rows.push(node("p", "", "Прогноз появится после первого дня учёта расходов."));
+    return rows;
+  }
+  const date = new Intl.DateTimeFormat("ru", { dateStyle: "medium" });
+  const amount = new Intl.NumberFormat("ru", { maximumFractionDigits: 7 });
+  const when = (days) => days > 3650 ? "более 10 лет"
+    : days < 1 ? `через ≈ ${Math.max(1, Math.ceil(days * 24))} ч`
+    : date.format(Date.now() + days * 86400000);
+  for (const entry of funded) {
+    const daily = forecast.per_day[entry.currency];
+    if (!daily || daily.low <= 0) continue;
+    const remaining = Number(entry.total_balance);
+    rows.push(
+      node("p", "", `≈ ${amount.format(daily.low)}–${amount.format(daily.high)} ${entry.currency}/день`),
+      node("p", "", `Хватит до: ${when(remaining / daily.high)} – ${when(remaining / daily.low)}`),
+    );
+  }
+  if (rows.length === 1) rows.push(node("p", "", "Недостаточно данных о расходе."));
+  else rows.push(node("p", "muted", `По расходу в DEEP за ${forecast.days} дн. Разброс зависит от тарифа.`));
+  return rows;
+}
+
 async function refreshStats() {
   const button = byId("refresh-stats");
   if (button.disabled) return;
@@ -76,6 +110,7 @@ async function refreshStats() {
       else if (!rows.length) rows.push(node("p", "", "DeepSeek не сообщил сумму баланса"));
     }
     byId("account-balance").replaceChildren(...rows);
+    byId("balance-forecast").replaceChildren(...forecastRows(balance, usage.forecast));
     byId("token-usage").replaceChildren(
       node("strong", "", "Расход токенов в DEEP"),
       usage.last ? tokenLine("Последний ответ", usage.last) : node("p", "", "Ответов с учтённым расходом пока нет"),
@@ -202,7 +237,7 @@ async function refreshThreads() {
   drawThreads();
 }
 
-function renderText(target, text) {
+function renderText(target, text, syntax = true) {
   const fence = "\x60\x60\x60";
   const pattern = new RegExp(fence + "([^\\n]*)\\n([\\s\\S]*?)(?:" + fence + "|$)", "g");
   target.replaceChildren();
@@ -223,7 +258,17 @@ function renderText(target, text) {
     };
     bar.append(node("span", "", match[1].trim() || "Код"), copy);
     const pre = node("pre");
-    pre.append(node("code", "", match[2]));
+    const code = node("code", "", match[2]);
+    if (syntax && window.hljs && match[2].length <= 24000) {
+      const language = match[1].trim().toLowerCase().split(/\s+/)[0];
+      if (language && window.hljs.getLanguage(language)) {
+        code.classList.add(`language-${language}`);
+        window.hljs.highlightElement(code);
+      } else if (!language) {
+        window.hljs.highlightElement(code);
+      }
+    }
+    pre.append(code);
     block.append(bar, pre);
     target.append(block);
     offset = match.index + match[0].length;
@@ -399,6 +444,7 @@ form.onsubmit = async (event) => {
   byId("stop").hidden = false;
   status("Подключаемся к DeepSeek…");
   let accepted = false;
+  let answer = "";
   try {
     job.thread ??= await createThread();
     const images = await Promise.all(files.map(encode));
@@ -419,13 +465,12 @@ form.onsubmit = async (event) => {
       addMessage("user", text, urls);
       job.body = addMessage("assistant", "");
     }
-    let answer = "";
     await readStream(response, (delta) => {
       answer += delta;
       status();
       if (current === job.thread && job.body) {
         const follow = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 110;
-        renderText(job.body, answer);
+        renderText(job.body, answer, false);
         if (follow) chat.scrollTop = chat.scrollHeight;
       }
     });
@@ -433,6 +478,7 @@ form.onsubmit = async (event) => {
   } catch (error) {
     status(error.name === "AbortError" ? "Генерация остановлена" : error.message);
   } finally {
+    if (answer && current === job.thread && job.body) renderText(job.body, answer);
     try {
       await refreshThreads();
       if (accepted && current === job.thread && !job.controller.signal.aborted) {

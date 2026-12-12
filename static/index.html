@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DEEP</title>
-  <link rel="stylesheet" href="/static/style.css?v=4">
+  <link rel="stylesheet" href="/static/style.css?v=5">
 </head>
 <body>
   <aside id="sidebar" aria-label="История диалогов">
@@ -26,6 +26,7 @@
         <div class="stats-panel">
           <div class="stats-heading"><strong>Баланс DeepSeek</strong><button id="refresh-stats" type="button">Обновить</button></div>
           <div id="account-balance"></div>
+          <div id="balance-forecast"></div>
           <div id="token-usage"></div>
           <div id="stats-status" role="status"></div>
         </div>
@@ -61,6 +62,7 @@
       </div>
     </form>
   </dialog>
-  <script type="module" src="/static/app.js?v=4"></script>
+  <script defer src="/static/highlight.min.js?v=11.11.1"></script>
+  <script type="module" src="/static/app.js?v=5"></script>
 </body>
 </html>

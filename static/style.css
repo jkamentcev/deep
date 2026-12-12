@@ -35,8 +35,9 @@ header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: e
 .stats-panel { position: absolute; z-index: 3; right: 0; top: calc(100% + 12px); width: min(350px, 85vw); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; box-shadow: 0 12px 30px #0005; }
 .stats-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .stats-heading button { padding: 4px 8px; }
-#account-balance p, #token-usage p { margin: 6px 0; }
-#token-usage { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+#account-balance p, #token-usage p, #balance-forecast p { margin: 6px 0; }
+#token-usage, #balance-forecast { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.muted { color: var(--muted); font-size: 13px; }
 #stats-status { color: var(--muted); font-size: 13px; margin-top: 6px; }
 #edit-model-prompt { padding: 5px 8px; }
 #model-prompt-dialog { width: min(660px, calc(100vw - 24px)); max-height: 90dvh; border: 1px solid var(--line); border-radius: 14px; padding: 20px; color: var(--text); background: var(--panel); }
@@ -61,6 +62,13 @@ article { margin: 0 0 22px; overflow-wrap: anywhere; }
 .code-bar { padding: 4px 10px; background: var(--panel); display: flex; align-items: center; justify-content: space-between; color: var(--muted); }
 .code-bar button { padding: 3px 8px; }
 pre { padding: 12px; margin: 0; overflow: auto; }
+.hljs-comment, .hljs-quote { color: #a0a9ba; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal { color: #e2a8ff; }
+.hljs-string, .hljs-regexp, .hljs-addition { color: #c4f28a; }
+.hljs-number, .hljs-symbol, .hljs-attr { color: #ffce92; }
+.hljs-title, .hljs-type, .hljs-built_in, .hljs-attribute { color: #8dd8ff; }
+.hljs-variable, .hljs-params, .hljs-name { color: #f0bcad; }
+.hljs-deletion { color: #ff99a4; }
 #composer { border: 1px solid var(--line); background: var(--panel); border-radius: 15px; padding: 12px; }
 #composer.dragging { border-color: var(--accent); }
 textarea { display: block; width: 100%; resize: vertical; max-height: 34vh; border: 0; padding: 4px; background: transparent; color: inherit; }
