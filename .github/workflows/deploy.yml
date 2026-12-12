@@ -16,17 +16,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Initialize Git object format
+      - name: Check out the triggering commit
         shell: bash
         run: |
+          set -euo pipefail
+          format=sha1
           if [[ ${#GITHUB_SHA} -eq 64 ]]; then
-            git init --object-format=sha256
+            format=sha256
           fi
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
-          fetch-depth: 0
-      - run: git checkout --detach "$GITHUB_SHA"
+          git init --object-format="$format"
+          git fetch "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          git checkout --detach "$GITHUB_SHA"
       - run: python3 -m py_compile app.py
       - run: node --check static/app.js
       - run: bash -n deploy/release.sh
@@ -43,17 +43,17 @@ jobs:
       SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     steps:
-      - name: Initialize Git object format
+      - name: Check out the triggering commit
         shell: bash
         run: |
+          set -euo pipefail
+          format=sha1
           if [[ ${#GITHUB_SHA} -eq 64 ]]; then
-            git init --object-format=sha256
+            format=sha256
           fi
-      - uses: actions/checkout@v4
-        with:
-          ref: refs/heads/main
-          fetch-depth: 0
-      - run: git checkout --detach "$GITHUB_SHA"
+          git init --object-format="$format"
+          git fetch "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/main
+          git checkout --detach "$GITHUB_SHA"
       - name: Deploy and check health
         shell: bash
         run: |
