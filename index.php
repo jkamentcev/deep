@@ -365,6 +365,25 @@ function sendEvent(string $name, mixed $value): void {
     flush();
 }
 
+function upstreamFailure(int $code, bool $receivedAnswer): string {
+    return match ($code) {
+        CURLE_OPERATION_TIMEDOUT => $receivedAnswer
+            ? 'Истекло время ожидания. Сохранена полученная часть ответа.'
+            : 'DeepSeek не прислал ответ за отведённое время. Попробуйте ещё раз.',
+        CURLE_COULDNT_RESOLVE_HOST, CURLE_COULDNT_RESOLVE_PROXY =>
+            'Сервер DEEP не смог определить адрес DeepSeek.',
+        CURLE_COULDNT_CONNECT => 'Сервер DEEP не смог подключиться к DeepSeek.',
+        CURLE_SSL_CONNECT_ERROR, CURLE_PEER_FAILED_VERIFICATION =>
+            'Не удалось установить защищённое соединение с DeepSeek.',
+        CURLE_OK => $receivedAnswer
+            ? 'DeepSeek закрыл поток до завершения. Сохранена полученная часть ответа.'
+            : 'DeepSeek закрыл поток и не прислал текст ответа.',
+        default => $receivedAnswer
+            ? "Соединение с DeepSeek прервалось (cURL $code). Сохранена полученная часть ответа."
+            : "Соединение с DeepSeek прервалось до первого ответа (cURL $code).",
+    };
+}
+
 function streamAnswer(PDO $db, array $settings, string $thread): never {
     [$text, $images, $selectedModel] = readPrompt();
     $model = requestedModel($settings, $selectedModel, $images);
@@ -444,12 +463,19 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
         ]);
         $result = curl_exec($curl);
         $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $transportCode = curl_errno($curl);
         if ($status === 402) {
             $error = 'DeepSeek: недостаточно средств на балансе API (HTTP 402)';
         } elseif ($status !== 200 && $status !== 0) {
             $error = "DeepSeek вернул HTTP $status";
         } elseif ($result === false || !$finished) {
-            $error = 'Поток DeepSeek оборвался';
+            $error = upstreamFailure($transportCode, $answer !== '');
+            if (!connection_aborted()) {
+                error_log(sprintf('DEEP upstream: model=%s HTTP=%d curl=%d duration=%.2fs bytes=%d done=%d',
+                    $model, $status, $transportCode, curl_getinfo($curl, CURLINFO_TOTAL_TIME), strlen($answer), (int) $finished));
+            }
+        } elseif ($answer === '') {
+            $error = 'DeepSeek завершил запрос без текста ответа.';
         }
     } catch (Throwable $failure) {
         error_log('DEEP streaming error: ' . $failure->getMessage());
