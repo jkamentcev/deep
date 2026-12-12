@@ -29,12 +29,12 @@ jobs:
           git checkout --detach "$GITHUB_SHA"
       - run: python3 -m py_compile app.py
       - run: node --check static/app.js
-      - run: bash -n deploy/release.sh
+      - run: bash -n deploy/fastuser.sh
       - run: cp .env.example .env && docker compose config --quiet
   deploy:
     needs: check
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_USER == 'fastuser'
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
     timeout-minutes: 12
     environment: production
     env:
