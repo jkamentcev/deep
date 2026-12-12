@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DEEP</title>
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
   <aside id="sidebar" aria-label="История диалогов">
@@ -20,6 +20,7 @@
         <option value="deepseek-flash">DeepSeek Flash</option>
         <option value="deepseek-v4-pro">DeepSeek Pro</option>
       </select>
+      <button id="edit-model-prompt" type="button">Промпт</button>
       <details id="stats">
         <summary id="balance-summary" aria-label="Баланс и статистика DeepSeek">Баланс: …</summary>
         <div class="stats-panel">
@@ -46,6 +47,20 @@
       <div id="status" role="status"></div>
     </footer>
   </main>
-  <script type="module" src="/static/app.js?v=3"></script>
+  <dialog id="model-prompt-dialog" aria-labelledby="model-prompt-title">
+    <form id="model-prompt-form">
+      <h2 id="model-prompt-title">Системный промпт</h2>
+      <p>Применяется к новым запросам выбранной модели, в том числе в старых диалогах.</p>
+      <label for="model-prompt-text">Промпт</label>
+      <textarea id="model-prompt-text" rows="8" maxlength="12000"></textarea>
+      <div id="model-prompt-status" role="status"></div>
+      <div class="prompt-actions">
+        <button id="reset-model-prompt" type="button">Вернуть стандартный</button>
+        <button id="close-model-prompt" type="button">Закрыть</button>
+        <button id="save-model-prompt" type="submit">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/static/app.js?v=4"></script>
 </body>
 </html>

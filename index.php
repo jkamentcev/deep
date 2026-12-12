@@ -196,6 +196,46 @@ function requestedModel(array $settings, mixed $model, array $images): string {
     return $model;
 }
 
+const DEFAULT_MODEL_PROMPT = 'Ты помощник разработчика PHP, JavaScript, CSS, WordPress и WooCommerce. '
+    . 'Отвечай на языке пользователя. Код оформляй в Markdown. При разборе терминала объясняй, что проверить и какой вывод вернуть.';
+
+function ensurePromptTable(PDO $db): void {
+    $db->exec('CREATE TABLE IF NOT EXISTS deepseek_model_prompts (
+        model VARCHAR(64) PRIMARY KEY,
+        prompt TEXT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
+
+function modelPrompt(PDO $db, string $model): array {
+    ensurePromptTable($db);
+    $saved = query($db, 'SELECT prompt FROM deepseek_model_prompts WHERE model=?', [$model])->fetchColumn();
+    return ['model' => $model, 'prompt' => $saved === false ? DEFAULT_MODEL_PROMPT : $saved,
+        'custom' => $saved !== false];
+}
+
+function saveModelPrompt(PDO $db, array $settings): array {
+    $body = file_get_contents('php://input', false, null, 0, 80001);
+    if ($body === false || strlen($body) > 80000) {
+        fail(413, 'Слишком большой промпт');
+    }
+    $payload = json_decode($body, true);
+    $model = $payload['model'] ?? null;
+    $prompt = $payload['prompt'] ?? null;
+    if (!is_string($model) || !is_string($prompt) || preg_match('/\A.{0,12000}\z/us', $prompt) !== 1) {
+        fail(422, 'Укажите модель и промпт до 12 000 символов');
+    }
+    $model = requestedModel($settings, $model, []);
+    $prompt = trim($prompt);
+    ensurePromptTable($db);
+    if ($prompt === '') {
+        query($db, 'DELETE FROM deepseek_model_prompts WHERE model=?', [$model]);
+        return ['model' => $model, 'prompt' => DEFAULT_MODEL_PROMPT, 'custom' => false];
+    }
+    query($db, 'INSERT INTO deepseek_model_prompts (model,prompt) VALUES (?,?)
+        ON DUPLICATE KEY UPDATE prompt=?', [$model, $prompt, $prompt]);
+    return ['model' => $model, 'prompt' => $prompt, 'custom' => true];
+}
+
 function modelContent(string $text, array $images): string|array {
     if (!$images) {
         return $text === '' ? 'Разбери скриншот.' : $text;
@@ -209,7 +249,7 @@ function modelContent(string $text, array $images): string|array {
     return $parts;
 }
 
-function preparePrompt(PDO $db, string $thread, string $text, array $images, bool $vision): array {
+function preparePrompt(PDO $db, string $thread, string $text, array $images, bool $vision, string $systemPrompt): array {
     $db->beginTransaction();
     try {
         ensureThread($db, $thread, true);
@@ -254,8 +294,7 @@ function preparePrompt(PDO $db, string $thread, string $text, array $images, boo
         $context[] = ['role' => $row['role'], 'content' => modelContent($historicalText, $attached)];
     }
     return [
-        ['role' => 'system', 'content' => 'Ты помощник разработчика PHP, JavaScript, CSS, WordPress и WooCommerce. '
-            . 'Отвечай на языке пользователя. Код оформляй в Markdown. При разборе терминала объясняй, что проверить и какой вывод вернуть.'],
+        ['role' => 'system', 'content' => $systemPrompt],
         ...array_reverse($context),
         ['role' => 'user', 'content' => modelContent($text, $images)],
     ];
@@ -273,7 +312,8 @@ function streamAnswer(PDO $db, array $settings, string $thread): never {
     if ((int) query($db, 'SELECT GET_LOCK(?, 0)', [$lock])->fetchColumn() !== 1) {
         fail(409, 'В этом диалоге уже генерируется ответ');
     }
-    $context = preparePrompt($db, $thread, $text, $images, $model === 'deepseek-flash');
+    $systemPrompt = modelPrompt($db, $model)['prompt'];
+    $context = preparePrompt($db, $thread, $text, $images, $model === 'deepseek-flash', $systemPrompt);
     $request = json_encode([
         'model' => $model,
         'messages' => $context, 'stream' => true, 'max_tokens' => 8192,
@@ -403,6 +443,14 @@ try {
         fail(404, 'Маршрут не найден');
     }
     $db = connectDb($settings);
+    if ($route === '/api/model-prompt') {
+        if ($method === 'GET') {
+            reply(modelPrompt($db, requestedModel($settings, $_GET['model'] ?? null, [])));
+        }
+        if ($method === 'POST') {
+            reply(saveModelPrompt($db, $settings));
+        }
+    }
     if ($route === '/api/stats' && $method === 'GET') {
         reply(['usage' => usageStats($db), 'balance' => accountBalance($settings)]);
     }

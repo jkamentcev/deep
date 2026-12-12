@@ -24,7 +24,11 @@ function status(value = "") {
 }
 
 async function request(path, options = {}) {
-  const response = await fetch(apiUrl(path), {
+  return requestUrl(apiUrl(path), options);
+}
+
+async function requestUrl(url, options = {}) {
+  const response = await fetch(url, {
     ...options,
     headers: { "X-Deep-Request": "1", ...options.headers },
   });
@@ -90,6 +94,83 @@ statsPanel.addEventListener("toggle", () => {
   if (statsPanel.open && !byId("account-balance").childElementCount) refreshStats();
 });
 byId("refresh-stats").onclick = refreshStats;
+document.addEventListener("pointerdown", (event) => {
+  if (statsPanel.open && !statsPanel.contains(event.target)) statsPanel.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && statsPanel.open) {
+    statsPanel.open = false;
+    byId("balance-summary").focus();
+  }
+});
+
+const promptDialog = byId("model-prompt-dialog");
+const promptEditor = byId("model-prompt-text");
+const promptStatus = byId("model-prompt-status");
+const openPrompt = byId("edit-model-prompt");
+const resetPrompt = byId("reset-model-prompt");
+const savePrompt = byId("save-model-prompt");
+let editingModel = null;
+let promptLoaded = false;
+let customPrompt = false;
+
+function setPromptBusy(busy) {
+  openPrompt.disabled = busy;
+  promptEditor.disabled = busy || !promptLoaded;
+  savePrompt.disabled = busy || !promptLoaded;
+  resetPrompt.disabled = busy || !promptLoaded || !customPrompt;
+}
+
+openPrompt.onclick = async () => {
+  editingModel = modelPicker.value;
+  promptLoaded = false;
+  promptEditor.value = "";
+  byId("model-prompt-title").textContent = `Системный промпт · ${modelPicker.selectedOptions[0].textContent}`;
+  promptStatus.textContent = "Загружаем промпт…";
+  setPromptBusy(true);
+  promptDialog.showModal();
+  try {
+    const url = `${apiUrl("/api/model-prompt")}&model=${encodeURIComponent(editingModel)}`;
+    const data = await (await requestUrl(url)).json();
+    promptEditor.value = data.prompt;
+    customPrompt = data.custom;
+    promptLoaded = true;
+    promptStatus.textContent = "";
+  } catch (error) {
+    promptStatus.textContent = error.message;
+  } finally {
+    setPromptBusy(false);
+    if (promptDialog.open && promptLoaded) promptEditor.focus();
+  }
+};
+
+async function writePrompt(text) {
+  if (!promptLoaded || savePrompt.disabled) return;
+  setPromptBusy(true);
+  promptStatus.textContent = "Сохраняем…";
+  try {
+    const response = await request("/api/model-prompt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: editingModel, prompt: text }),
+    });
+    const data = await response.json();
+    promptEditor.value = data.prompt;
+    customPrompt = data.custom;
+    promptStatus.textContent = data.custom ? "Промпт сохранён" : "Стандартный промпт восстановлен";
+  } catch (error) {
+    promptStatus.textContent = error.message;
+  } finally {
+    setPromptBusy(false);
+  }
+}
+
+byId("model-prompt-form").onsubmit = (event) => {
+  event.preventDefault();
+  writePrompt(promptEditor.value);
+};
+resetPrompt.onclick = () => writePrompt("");
+byId("close-model-prompt").onclick = () => promptDialog.close();
 
 function drawThreads() {
   const rows = threads.map((thread) => {

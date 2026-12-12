@@ -38,6 +38,15 @@ header strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: e
 #account-balance p, #token-usage p { margin: 6px 0; }
 #token-usage { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
 #stats-status { color: var(--muted); font-size: 13px; margin-top: 6px; }
+#edit-model-prompt { padding: 5px 8px; }
+#model-prompt-dialog { width: min(660px, calc(100vw - 24px)); max-height: 90dvh; border: 1px solid var(--line); border-radius: 14px; padding: 20px; color: var(--text); background: var(--panel); }
+#model-prompt-dialog::backdrop { background: #000a; }
+#model-prompt-dialog h2 { margin: 0; font-size: 19px; }
+#model-prompt-dialog p { margin: 6px 0 14px; color: var(--muted); }
+#model-prompt-dialog textarea { min-height: 140px; margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--page); }
+#model-prompt-status { min-height: 22px; color: var(--muted); }
+.prompt-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+#save-model-prompt { background: var(--accent); color: #17220f; font-weight: 700; }
 #toggle { display: none; }
 #chat { overflow: auto; }
 #messages, footer { max-width: 840px; width: 100%; margin-inline: auto; padding: 20px; }
@@ -68,6 +77,7 @@ footer { padding-top: 4px; padding-bottom: 8px; }
   aside.open { display: flex; }
   header { padding-inline: 12px; }
   header strong { min-width: 0; }
-  #model, #stats summary { font-size: 13px; }
+  header { gap: 6px; }
+  #model, #stats summary, #edit-model-prompt { font-size: 13px; }
   #messages, footer { padding-inline: 12px; }
 }
